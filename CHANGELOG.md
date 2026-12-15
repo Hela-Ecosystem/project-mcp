@@ -2,6 +2,11 @@
 
 All notable changes to Project Guardian MCP.
 
+## [3.3.1] - 2026-12-15
+
+### Fixed
+- An explicit absolute `GUARDIAN_CENTRAL_DB` is authoritative: the legacy `~/memory.db` migration now seeds only the default `~/memory/memory.db` path instead of copying old data into an operator-chosen store, and `MemoryManager` accepts an explicit home directory so the default and override paths are covered by tests. Confirms the variable is read in the constructor before any database is opened (`INS-29`).
+
 ## [3.3.0] - 2026-11-25
 
 ### Added

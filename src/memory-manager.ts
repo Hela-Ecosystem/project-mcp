@@ -139,6 +139,9 @@ export class MemoryManager {
   private memoryDbName: string = 'memory';
   private targetRoot: string;
   private centralDbPath: string;
+  /** True when GUARDIAN_CENTRAL_DB named an absolute path (the operator's explicit store). */
+  private centralDbOverride: boolean;
+  private readonly homeForStore: string;
   /** Per-entity failures from the most recent createEntities call. */
   private lastCreateFailures: Array<{ name: string; reason: string }> = [];
   private obsidianMirror!: ObsidianVaultMirror;
@@ -147,18 +150,23 @@ export class MemoryManager {
   private vaultRelations = new Map<string, { from: string; to: string; relationType: string; createdAt: string }>();
   private vaultSync: Promise<void> | null = null;
 
-  constructor(sqliteManager: SQLiteManager, targetRoot?: string) {
+  constructor(sqliteManager: SQLiteManager, targetRoot?: string, options: { home?: string } = {}) {
     this.sqliteManager = sqliteManager;
     this.targetRoot = targetRoot ?? process.cwd();
+    this.homeForStore = options.home ?? homedir();
     const configured = process.env.GUARDIAN_CENTRAL_DB;
-    let centralPath = (configured && isAbsolute(configured))
-      ? resolve(configured)
-      : path.join(homedir(), 'memory', 'memory.db');
+    const explicitOverride = Boolean(configured && isAbsolute(configured));
+    let centralPath = explicitOverride
+      ? resolve(configured as string)
+      : path.join(this.homeForStore, 'memory', 'memory.db');
     // Windows guard: never let a C:\Windows\System32 cwd capture the central DB.
+    let override = explicitOverride;
     if (centralPath.toLowerCase().includes('windows\\system32')) {
-      centralPath = path.join(homedir(), 'memory', 'memory.db');
+      centralPath = path.join(this.homeForStore, 'memory', 'memory.db');
+      override = false;
     }
     this.centralDbPath = centralPath;
+    this.centralDbOverride = override;
     this.obsidianMirror = new ObsidianVaultMirror();
     if (process.env.NODE_ENV !== 'test') {
       (async () => {
@@ -680,7 +688,10 @@ export class MemoryManager {
   }
 
   private async migrateLegacyCentralDatabase(): Promise<void> {
-    const legacyPath = path.join(homedir(), 'memory.db');
+    // An explicit GUARDIAN_CENTRAL_DB is authoritative: seed only the default path from the
+    // legacy ~/memory.db, never copy old data into a store the operator pointed us at.
+    if (this.centralDbOverride) return;
+    const legacyPath = path.join(this.homeForStore, 'memory.db');
     if (this.centralDbPath === legacyPath) return;
     if (!fs.existsSync(legacyPath) || fs.existsSync(this.centralDbPath)) return;
 
